@@ -14,3 +14,6 @@ business:
   sensitivity:
     success_rates: [0.1, 0.2, 0.3, 0.4, 0.5]
     offer_costs: [5, 10, 20]
+  # Scenario: an offer is less likely to win back a customer who is already inactive
+  scenario_inactive:
+    inactive_success_rate: 0.10

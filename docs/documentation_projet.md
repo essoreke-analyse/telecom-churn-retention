@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Auteur** | Essoréké Kiheou |
+| **Autrice** | Essoréké Kiheou |
 | **Dépôt** | github.com/essoreke-analyse/telecom-churn-retention |
 | **Langage / outils** | Python 3.12, pandas, scikit-learn, matplotlib, pytest, Git |
-| **Origine** | Reprise d'un projet académique (Master MBFA, SAS + Python, 2024-2025) |
+| **Origine** | Reprise d'un projet académique (Master Monnaie Banque Finance Assurance, parcours Analyse Quantitative et Marketing de l'Assurance, IRA - Le Mans Université ; SAS + Python, 2024-2025) |
 | **Graine aléatoire** | 42 (tous les résultats sont reproductibles) |
 
 ---
@@ -136,12 +136,13 @@ Les p-values sont toutes très petites avec 3 150 lignes ; on juge donc la **tai
 Supprimée : `age`. Recodées : `status` → `is_inactive`, `tariff_plan` → `is_contract`, `charge_amount` → `charge_band`.
 
 ### Deux versions du modèle
-`complains` et `is_inactive` sont très prédictives mais **peut-être mesurées trop tard** (le jeu de données ne dit pas quand). On produit donc :
+D'après la documentation UCI, toutes les variables résument les **9 premiers mois**, et le churn est l'état du client à la fin du **12e mois** (3 mois de délai pour agir) : il n'y a donc pas de fuite d'information dans le temps.
+En revanche, `complains` et `is_inactive` traduisent souvent une **décision de départ déjà prise** : 75 % des churners sont déjà inactifs au 9e mois. On produit donc :
 
 | Version | Variables | À utiliser si |
 |---|---|---|
-| **Complète** (12 variables) | toutes | plaintes et statut connus au moment du scoring |
-| **Alerte précoce** (10 variables) | sans `complains` ni `is_inactive` | doute sur la date de mesure, ou scoring plus tôt |
+| **Complète** (12 variables) | toutes | on veut cibler tous les départs probables, y compris les clients déjà désengagés |
+| **Alerte précoce** (10 variables) | sans `complains` ni `is_inactive` | on veut repérer les départs chez des clients encore actifs, donc plus faciles à convaincre |
 
 ---
 
@@ -229,6 +230,15 @@ La règle du gain attendu fait mieux que le classement par probabilité car elle
 ### 6.4 Robustesse aux hypothèses
 Le profit reste positif sur toute la grille (succès 10 à 50 %, coût 5 à 20). Pire cas (succès 10 %, coût 20) : **+863** en version complète (+532 en alerte précoce), mais avec seulement 2 % de clients contactés. Le profit dépend surtout du taux de succès de l'offre.
 
+**Scénario des clients inactifs.** 71 % des clients contactés par la règle (version complète) sont déjà inactifs, et ils apportent 7 463 des 13 054 de profit, avec le même taux de succès de 30 % que les clients actifs. Si l'offre ne convainc que **10 %** des inactifs (paramètre `scenario_inactive` de `config/config.yaml`) :
+
+| Version | Même liste de contacts | Règle recalculée avec 10 % pour les inactifs |
+|---|---|---|
+| Complète | +6 272 (12,2 % contactés) | **+6 786** (8,2 % contactés) |
+| Alerte précoce | +5 387 (13,3 % contactés) | **+5 817** (9,1 % contactés) |
+
+Le profit est divisé par deux environ mais reste positif. Il faut donc l'annoncer comme une fourchette (+6 800 à +13 000), et mesurer le vrai taux de succès par un test A/B.
+
 ### 6.5 Calibration
 La règle suppose des probabilités fiables. Vérification : dans les déciles à haut risque, 0,49 prédit pour 0,52 observé, et 0,96 pour 0,98. Score de Brier 0,030 (0,132 pour une prédiction constante). La version alerte précoce est un peu moins bien calibrée (Brier 0,039).
 
@@ -267,19 +277,20 @@ La règle cible avant tout un **risque très élevé** ; la valeur départage le
 ---
 
 ## 8. Recommandations business
-1. **Cibler environ 12 % des clients** avec la règle du gain attendu plutôt que tout le monde.
-2. **Traiter les plaintes vite** (83 % de churn), en sachant que 60 % des churners ne se plaignent jamais : action nécessaire mais insuffisante.
-3. **Surveiller la baisse d'usage** comme signal d'alerte précoce, observable sans plainte.
-4. **Étudier les échecs d'appel avec les équipes réseau** (signal qui pèse une fois l'usage contrôlé).
-5. **Tester l'effet des contrats par A/B test** : leur faible churn (2,4 %) ne prouve pas qu'ils causent la fidélité.
-6. **Garder les offres peu coûteuses** : les churners ne pèsent que 4,2 % de la valeur.
+1. **Cibler environ 12 % des clients** avec la règle du gain attendu plutôt que tout le monde, en annonçant le gain comme une fourchette (+6 800 à +13 000).
+2. **Lancer la campagne d'abord en test A/B** pour mesurer le vrai taux de succès de l'offre, notamment chez les clients déjà inactifs.
+3. **Traiter les plaintes vite** (83 % de churn), en sachant que 60 % des churners ne se plaignent jamais : action nécessaire mais insuffisante.
+4. **Surveiller la baisse d'usage** comme signal d'alerte précoce, observable sans plainte.
+5. **Étudier les échecs d'appel avec les équipes réseau** (signal qui pèse une fois l'usage contrôlé).
+6. **Tester l'effet des contrats par A/B test** : leur faible churn (2,4 %) ne prouve pas qu'ils causent la fidélité.
+7. **Garder les offres peu coûteuses** : les churners ne pèsent que 4,2 % de la valeur.
 
 ---
 
 ## 9. Limites et risques
 | Limite | Conséquence |
 |---|---|
-| Date de mesure de `status` et `complains` inconnue | Deux versions du modèle ; la version complète peut reconnaître des clients déjà partis |
+| `status` et `complains` traduisent souvent une décision déjà prise (variables mesurées sur les 9 premiers mois, comme les autres) | Deux versions du modèle ; la version complète cible beaucoup de clients déjà désengagés |
 | Coût, taux de succès et unité de `customer_value` inventés ou inconnus | Les profits montrent une sensibilité, pas une prévision |
 | 15,7 % est un taux d'échantillon | Pas forcément le taux réel de l'opérateur |
 | Association ≠ causalité | Les recommandations (réseau, contrats) nécessitent des tests |
@@ -287,7 +298,7 @@ La règle cible avant tout un **risque très élevé** ; la valeur départage le
 | Un seul pays et une seule période | Généralisation non démontrée |
 | Hyperparamètres en bord de grille | L'optimum est peut-être un peu plus loin |
 | 125 churners encore actifs seulement | Métriques sur les clients actifs bruitées |
-| Taux de succès supposé identique pour tous | Probablement faux en réalité |
+| Taux de succès supposé identique pour tous | Probablement plus faible pour les clients inactifs : scénario à 10 % testé (§ 6.4), à mesurer par test A/B ou modèle d'uplift |
 | Modèle final entraîné sur toutes les données | Aucun score hors échantillon ; les performances annoncées sont celles de la validation imbriquée |
 
 ---

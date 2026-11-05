@@ -88,7 +88,7 @@ Two ways to ask "does this variable matter?":
 - **Alone** (*univariate power*): how well does the variable separate churners from non-churners by itself? 0.5 = no separation, 1.0 = perfect. Computed with Mann-Whitney.
 - **Together** (*permutation importance*): how much does the tuned gradient boosting lose in PR-AUC when this variable is shuffled?
 
-Two versions of the model are shown. The **early-warning** version drops `complains` and `is_inactive`, which may be consequences of leaving (the dataset does not say when they were measured).
+Two versions of the model are shown. The **early-warning** version drops `complains` and `is_inactive`, which often reflect a decision to leave already taken (all variables cover the first 9 months and churn is observed at month 12, but 75% of churners are already inactive at month 9).
 
 *Univariate power is computed for numeric variables only (Mann-Whitney). For binary and categorical variables, the association with churn is shown in notebook 01 (Cramér's V). That is why some cells are empty.*
 """),
@@ -249,7 +249,7 @@ leak.round(3)
     md(r"""
 ## C. Ablation: what if `complains` and `is_inactive` are consequences of leaving?
 
-The dataset does not say when these two variables were measured. If they were recorded late, a model using them partly "recognises customers who already left". We remove them and look at what survives.
+According to UCI, all variables cover the first 9 months and churn is observed at the end of month 12, so there is no leakage in time. But these two variables often signal a decision already taken (75% of churners are already inactive at month 9): a model using them partly "recognises customers who have already given up". We remove them and look at what survives.
 """),
     code(r"""
 X_abl = X.drop(columns=SUSPECT_FEATURES)

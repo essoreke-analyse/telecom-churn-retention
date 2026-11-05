@@ -65,6 +65,26 @@ def policy_table(y, value, proba, success_rate: float, cost: float) -> pd.DataFr
     return pd.DataFrame(rows).T
 
 
+def success_rates_by_status(is_inactive, active_rate: float, inactive_rate: float) -> np.ndarray:
+    """Per-customer success rate: an offer is less likely to win back a customer already inactive.
+
+    `expected_gain`, `realized_profit` and `evaluate_policy` accept this array in place of a scalar.
+    """
+    return np.where(np.asarray(is_inactive, dtype=bool), inactive_rate, active_rate)
+
+
+def profit_by_status(y, value, contacted, is_inactive, success_rate, cost) -> dict:
+    """Split the realised profit of a campaign between active and already-inactive customers."""
+    contacted = np.asarray(contacted, dtype=bool)
+    inactive = np.asarray(is_inactive, dtype=bool)
+    per_customer = realized_profit(y, value, success_rate, cost)
+    return {
+        "share_inactive_contacted": float(inactive[contacted].mean()) if contacted.any() else 0.0,
+        "profit_from_inactive": float(per_customer[contacted & inactive].sum()),
+        "profit_from_active": float(per_customer[contacted & ~inactive].sum()),
+    }
+
+
 def sensitivity(y, value, proba, success_rates, costs) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Profit and share contacted of the expected-gain rule over an assumptions grid."""
     y, value, proba = map(np.asarray, (y, value, proba))
@@ -140,6 +160,21 @@ def main() -> None:
                     for sr in biz["sensitivity"]["success_rates"]]
         print("\nProfit of contacting everyone, same grid (flattened, row by row):")
         print(np.round(everyone, 0))
+
+        inactive = df["is_inactive"].to_numpy() == 1
+        rule = expected_gain(oof, value, s, c) > 0
+        split = profit_by_status(y_np, value, rule, inactive, s, c)
+        print(f"\nExpected-gain rule: {split['share_inactive_contacted']:.0%} of contacted customers are already inactive; "
+              f"profit from inactive = {split['profit_from_inactive']:.0f}, from active = {split['profit_from_active']:.0f}")
+
+        s_in = biz["scenario_inactive"]["inactive_success_rate"]
+        rates = success_rates_by_status(inactive, s, s_in)
+        naive = evaluate_policy(y_np, value, rule, rates, c)
+        aware_mask = expected_gain(oof, value, rates, c) > 0
+        aware = evaluate_policy(y_np, value, aware_mask, rates, c)
+        print(f"Scenario: offer works for {s_in:.0%} of inactive customers (vs {s:.0%} for active ones)")
+        print(f"  same contact list as above : profit {naive['profit']:.0f} ({naive['share_contacted']:.1%} contacted)")
+        print(f"  rule using the lower rate  : profit {aware['profit']:.0f} ({aware['share_contacted']:.1%} contacted)")
 
         plot_profit_curve(y_np, value, oof, s, c,
                           f"Profit curve ({vname} model)",
