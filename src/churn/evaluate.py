@@ -102,23 +102,48 @@ def sensitivity(y, value, proba, success_rates, costs) -> tuple[pd.DataFrame, pd
 
 
 def plot_profit_curve(y, value, proba, success_rate, cost, title, path) -> None:
+    """Profit curve by churn probability, with the two policies of `policy_table` marked.
+
+    - the curve ranks customers by probability only, and its maximum is chosen with
+      hindsight (red dashed line): a benchmark, not an applicable rule;
+    - the expected-gain rule (green point) also uses customer value, so it does not
+      follow this ranking and is not on the curve; it can be computed before the campaign.
+    """
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    order = np.argsort(-np.asarray(proba), kind="stable")
+    y, value, proba = map(np.asarray, (y, value, proba))
+    n = len(y)
+    order = np.argsort(-proba, kind="stable")
     curve = profit_curve(y, value, order, success_rate, cost)
     k_best = int(np.argmax(curve))
-    plt.figure(figsize=(8, 4.5))
-    plt.plot(np.arange(len(curve)) / len(y) * 100, curve)
+    rule = evaluate_policy(y, value, expected_gain(proba, value, success_rate, cost) > 0,
+                           success_rate, cost)
+    rule_x = rule["share_contacted"] * 100
+
+    def gain(x: float) -> str:  # +13 054 : signe et espace comme séparateur de milliers
+        return f"{x:+,.0f}".replace(",", "\u202f")
+
+    plt.figure(figsize=(8, 5.6))
+    plt.plot(np.arange(len(curve)) / n * 100, curve,
+             label="Classement par probabilité de départ")
     plt.axhline(0, color="grey", linewidth=0.8)
-    plt.axvline(k_best / len(y) * 100, color="red", linestyle="--",
-                label=f"best: contact top {k_best / len(y):.0%}")
-    plt.xlabel("% of customers contacted (highest churn probability first)")
-    plt.ylabel("net profit (customer-value units)")
+    plt.axvline(k_best / n * 100, color="red", linestyle="--",
+                label=f"Meilleur seuil choisi après coup : {k_best / n:.0%} des clients "
+                      f"(gain {gain(curve[k_best])})")
+    plt.scatter([rule_x], [rule["profit"]], s=90, color="green", zorder=5,
+                label=f"Règle du gain attendu, applicable : {rule['share_contacted']:.0%} des clients "
+                      f"(gain {gain(rule['profit'])})")
+    plt.annotate(f"Tout le monde contacté : {gain(curve[-1])}",
+                 xy=(100, curve[-1]), xytext=(62, curve[-1]),
+                 va="center", fontsize=9, color="dimgray",
+                 arrowprops=dict(arrowstyle="->", color="dimgray"))
+    plt.xlabel("% de clients contactés")
+    plt.ylabel("Gain net (unités de customer_value)")
     plt.title(title)
-    plt.legend()
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), fontsize=9, frameon=False)
     plt.tight_layout()
     plt.savefig(path, dpi=150)
     plt.close()
@@ -177,7 +202,7 @@ def main() -> None:
         print(f"  rule using the lower rate  : profit {aware['profit']:.0f} ({aware['share_contacted']:.1%} contacted)")
 
         plot_profit_curve(y_np, value, oof, s, c,
-                          f"Profit curve ({vname} model)",
+                          f"Courbe de profit (modèle {'complet' if vname == 'full' else 'alerte précoce'})",
                           fig_dir / f"profit_curve_{vname}.png")
 
 
